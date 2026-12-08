@@ -114,9 +114,11 @@ namespace DaggerfallWorkshop.Game
         /// <param name="speed"></param>
         public void ApplyInputSpeedAdjustment(ref float speed)
         {
+            bool isBlocking = GameManager.Instance.WeaponManager != null && GameManager.Instance.WeaponManager.IsBlocking;
+
             if (playerMotor.IsGrounded)
             {
-                isRunning = CanRun() && runningMode;
+                isRunning = CanRun() && runningMode && !isBlocking;
                 isSneaking = !isRunning && sneakingMode;
             }
             else if (!CanRun())
@@ -134,6 +136,11 @@ namespace DaggerfallWorkshop.Game
                 // Handle sneak key. Reduces movement speed to half, then subtracts 1 in classic speed units
                 speed /= 2;
                 speed -= (1 / classicToUnitySpeedUnitRatio);
+            }
+
+            if (isBlocking && !playerMotor.IsRiding)
+            {
+                speed *= GameManager.Instance.WeaponManager.BlockMoveSpeedMultiplier;
             }
 
             if (playerMotor.IsRiding)

@@ -20,6 +20,7 @@ using DaggerfallWorkshop.Game.UserInterfaceWindows;
 using DaggerfallWorkshop.Game.Formulas;
 using DaggerfallWorkshop.Game.MagicAndEffects;
 using DaggerfallWorkshop.Game.MagicAndEffects.MagicEffects;
+using DaggerfallWorkshop.Game.Serialization;
 using DaggerfallWorkshop.Game.Utility;
 using DaggerfallWorkshop.Utility;
 
@@ -45,6 +46,15 @@ namespace DaggerfallWorkshop.Game
         private const float BowSwitchDivisor = 1.7f;
 
         private const float resetJoystickSwingRadius = 0.4f;
+
+        const float guardRegenDelay = 0.55f;
+        const float guardBreakRegenDelay = 1.0f;
+        const float minGuardRegenRate = 26f;
+        const float maxGuardRegenRate = 44f;
+        const float maxGuardBreakDuration = 1.8f;
+        const float minGuardBreakDuration = 1.0f;
+        const float minBlockStartEnergy = 15f;
+        const float blockImpactFlashDecay = 4.5f;
 
         public FPSWeapon ScreenWeapon;              // Weapon displayed in FPS view
         public bool Sheathed;                       // Weapon is sheathed
@@ -73,9 +83,28 @@ namespace DaggerfallWorkshop.Game
 
         bool usingRightHand = true;
         bool holdingShield = false;
+        DaggerfallUnityItem equippedShield = null;
         DaggerfallUnityItem currentRightHandWeapon = null;
         DaggerfallUnityItem currentLeftHandWeapon = null;
         DaggerfallUnityItem lastBowUsed = null;
+
+        bool isBlocking = false;
+        float guardEnergy = 80f;
+        float maxGuardEnergy = 80f;
+        float guardRegenDelayTimer = 0f;
+        float guardBreakTimer = 0f;
+        float blockImpactFlash = 0f;
+        bool guardEnergyInitialized = false;
+
+        public struct BlockProfile
+        {
+            public float DamageMitigation;
+            public float BlockArcDegrees;
+            public float EnergyCostMultiplier;
+            public float HoldDrainPerSecond;
+            public float MoveSpeedMultiplier;
+            public bool CanBlockRanged;
+        }
 
         public float EquipCountdownRightHand;
         public float EquipCountdownLeftHand;
@@ -84,6 +113,16 @@ namespace DaggerfallWorkshop.Game
 
         public DaggerfallUnityItem LastBowUsed { get { return lastBowUsed; } }
         public bool UsingRightHand { get { return usingRightHand; } set { usingRightHand = value; } }
+        public bool HoldingShield { get { return holdingShield && equippedShield != null; } }
+        public DaggerfallUnityItem EquippedShield { get { return holdingShield ? equippedShield : null; } }
+        public bool IsBlocking { get { return isBlocking; } }
+        public bool IsBlockingWithShield { get { return isBlocking && HoldingShield; } }
+        public bool IsGuardBroken { get { return guardBreakTimer > 0f; } }
+        public float GuardEnergy { get { return guardEnergy; } }
+        public float MaxGuardEnergy { get { return maxGuardEnergy; } }
+        public float GuardEnergyRatio { get { return (maxGuardEnergy > 0f) ? Mathf.Clamp01(guardEnergy / maxGuardEnergy) : 0f; } }
+        public float BlockImpactFlash { get { return blockImpactFlash; } }
+        public float BlockMoveSpeedMultiplier { get { return isBlocking ? GetCurrentBlockProfile().MoveSpeedMultiplier : 1f; } }
 
         #endregion
 
@@ -204,6 +243,18 @@ namespace DaggerfallWorkshop.Game
             _gesture = new Gesture();
             _longestDim = Mathf.Max(Screen.width, Screen.height);
             SetMelee(ScreenWeapon);
+
+            SaveLoadManager.OnLoad += SaveLoadManager_OnLoad;
+        }
+
+        void OnDestroy()
+        {
+            SaveLoadManager.OnLoad -= SaveLoadManager_OnLoad;
+        }
+
+        void SaveLoadManager_OnLoad(SaveData_v1 saveData)
+        {
+            ResetGuardState();
         }
 
         void Update()
@@ -213,6 +264,9 @@ namespace DaggerfallWorkshop.Game
                 UpdateHands();
             else
                 playerEntity = GameManager.Instance.PlayerEntity;
+
+            // Update guard energy regen, guard break timers, and block visual transitions
+            UpdateGuardEnergyAndTimers();
 
             // Reset variables if there isn't an attack ongoing
             if (!IsWeaponAttacking())
@@ -235,6 +289,7 @@ namespace DaggerfallWorkshop.Game
             // Do nothing if player paralyzed or is climbing
             if (GameManager.Instance.PlayerEntity.IsParalyzed || GameManager.Instance.ClimbingMotor.IsClimbing)
             {
+                isBlocking = false;
                 ShowWeapons(false);
                 return;
             }
@@ -258,6 +313,7 @@ namespace DaggerfallWorkshop.Game
                     }
                     else
                     {
+                        isBlocking = false;
                         ShowWeapons(false);
                         return;
                     }
@@ -269,13 +325,14 @@ namespace DaggerfallWorkshop.Game
                 ToggleSheath();
 
             // Toggle weapon hand
-            if (!isAttacking && InputManager.Instance.ActionComplete(InputManager.Actions.SwitchHand))
+            if (!isAttacking && !isBlocking && InputManager.Instance.ActionComplete(InputManager.Actions.SwitchHand))
                 ToggleHand();
 
             // Do nothing if weapon isn't done equipping
             if ((usingRightHand && EquipCountdownRightHand != 0)
                 || (!usingRightHand && EquipCountdownLeftHand != 0))
             {
+                isBlocking = false;
                 ShowWeapons(false);
                 return;
             }
@@ -283,6 +340,7 @@ namespace DaggerfallWorkshop.Game
             // Do nothing if weapons sheathed
             if (Sheathed)
             {
+                isBlocking = false;
                 ShowWeapons(false);
                 return;
             }
@@ -294,11 +352,29 @@ namespace DaggerfallWorkshop.Game
                 DaggerfallUI.Instance.DaggerfallHUD != null &&
                 DaggerfallUI.Instance.DaggerfallHUD.LargeHUD.ActiveMouseOverLargeHUD)
             {
+                isBlocking = false;
                 return;
             }
 
             // Get if bow is equipped
             bool bowEquipped = (ScreenWeapon && ScreenWeapon.WeaponType == WeaponTypes.Bow);
+
+            // Handle active hold-to-block state (unavailable while attacking, drawing a bow, or guard-broken)
+            bool hasEnoughEnergy = isBlocking ? (guardEnergy > 0f) : (guardEnergy >= minBlockStartEnergy);
+            bool wantsToBlock = !bowEquipped
+                && !isAttacking
+                && !IsGuardBroken
+                && hasEnoughEnergy
+                && InputManager.Instance.HasAction(InputManager.Actions.Block);
+
+            isBlocking = wantsToBlock;
+
+            if (isBlocking)
+            {
+                lastAttackHand = Hand.None;
+                _gesture.Clear();
+                return;
+            }
 
             // Handle beginning a new attack
             if (!isAttacking)
@@ -352,7 +428,9 @@ namespace DaggerfallWorkshop.Game
             }
             if (isAttacking && bowEquipped && DaggerfallUnity.Settings.BowDrawback && ScreenWeapon.GetCurrentFrame() == 3)
             {
-                if (InputManager.Instance.HasAction(InputManager.Actions.ActivateCenterObject) || ScreenWeapon.GetAnimTime() > MaxBowHeldDrawnSeconds)
+                if (InputManager.Instance.HasAction(InputManager.Actions.Block)
+                    || InputManager.Instance.HasAction(InputManager.Actions.ActivateCenterObject)
+                    || ScreenWeapon.GetAnimTime() > MaxBowHeldDrawnSeconds)
                 {   // Un-draw the bow without releasing an arrow.
                     ScreenWeapon.ChangeWeaponState(WeaponStates.Idle);
                 }
@@ -444,13 +522,321 @@ namespace DaggerfallWorkshop.Game
             ShowWeapons(false);
         }
 
+        public void ResetGuardState()
+        {
+            isBlocking = false;
+            guardBreakTimer = 0f;
+            guardRegenDelayTimer = 0f;
+            blockImpactFlash = 0f;
+            guardEnergyInitialized = false;
+        }
+
         public void Reset()
         {
             usingRightHand = true;
             holdingShield = false;
+            equippedShield = null;
             currentRightHandWeapon = null;
             currentLeftHandWeapon = null;
+            ResetGuardState();
             SheathWeapons();
+        }
+
+        public BlockProfile GetCurrentBlockProfile()
+        {
+            if (HoldingShield)
+            {
+                BlockProfile profile;
+                switch (equippedShield.TemplateIndex)
+                {
+                    case (int)Armor.Buckler:
+                        profile = new BlockProfile
+                        {
+                            DamageMitigation = 1.0f,
+                            BlockArcDegrees = 150f,
+                            EnergyCostMultiplier = 0.75f,
+                            HoldDrainPerSecond = 6.0f,
+                            MoveSpeedMultiplier = 0.45f,
+                            CanBlockRanged = true
+                        };
+                        break;
+                    case (int)Armor.Round_Shield:
+                        profile = new BlockProfile
+                        {
+                            DamageMitigation = 1.0f,
+                            BlockArcDegrees = 160f,
+                            EnergyCostMultiplier = 0.62f,
+                            HoldDrainPerSecond = 5.5f,
+                            MoveSpeedMultiplier = 0.40f,
+                            CanBlockRanged = true
+                        };
+                        break;
+                    case (int)Armor.Kite_Shield:
+                        profile = new BlockProfile
+                        {
+                            DamageMitigation = 1.0f,
+                            BlockArcDegrees = 170f,
+                            EnergyCostMultiplier = 0.50f,
+                            HoldDrainPerSecond = 5.0f,
+                            MoveSpeedMultiplier = 0.36f,
+                            CanBlockRanged = true
+                        };
+                        break;
+                    case (int)Armor.Tower_Shield:
+                        profile = new BlockProfile
+                        {
+                            DamageMitigation = 1.0f,
+                            BlockArcDegrees = 180f,
+                            EnergyCostMultiplier = 0.40f,
+                            HoldDrainPerSecond = 4.5f,
+                            MoveSpeedMultiplier = 0.32f,
+                            CanBlockRanged = true
+                        };
+                        break;
+                    default:
+                        profile = new BlockProfile
+                        {
+                            DamageMitigation = 1.0f,
+                            BlockArcDegrees = 160f,
+                            EnergyCostMultiplier = 0.60f,
+                            HoldDrainPerSecond = 5.5f,
+                            MoveSpeedMultiplier = 0.38f,
+                            CanBlockRanged = true
+                        };
+                        break;
+                }
+
+                float materialBonus = GetMaterialStabilityBonus(equippedShield);
+                float blockMastery = GetEffectiveBlockMastery(true, null);
+                profile.EnergyCostMultiplier = Mathf.Max(0.22f, profile.EnergyCostMultiplier * (1f - materialBonus * 0.15f) * Mathf.Lerp(1.10f, 0.60f, blockMastery));
+                profile.HoldDrainPerSecond *= Mathf.Lerp(1.10f, 0.65f, blockMastery);
+                profile.MoveSpeedMultiplier = Mathf.Clamp(profile.MoveSpeedMultiplier + 0.22f * blockMastery, 0.25f, 0.75f);
+                return profile;
+            }
+
+            DaggerfallUnityItem activeWeapon = usingRightHand ? currentRightHandWeapon : currentLeftHandWeapon;
+            float weaponBlockMastery = GetEffectiveBlockMastery(false, activeWeapon);
+            if (activeWeapon == null)
+            {
+                return new BlockProfile
+                {
+                    DamageMitigation = 0.50f,
+                    BlockArcDegrees = 90f,
+                    EnergyCostMultiplier = 2.00f * Mathf.Lerp(1.10f, 0.65f, weaponBlockMastery),
+                    HoldDrainPerSecond = 13.0f * Mathf.Lerp(1.10f, 0.70f, weaponBlockMastery),
+                    MoveSpeedMultiplier = Mathf.Clamp(0.50f + 0.20f * weaponBlockMastery, 0.30f, 0.75f),
+                    CanBlockRanged = false
+                };
+            }
+
+            bool isTwoHanded = ItemEquipTable.GetItemHands(activeWeapon) == ItemHands.Both;
+            BlockProfile weaponProfile = isTwoHanded
+                ? new BlockProfile
+                {
+                    DamageMitigation = 1.0f,
+                    BlockArcDegrees = 120f,
+                    EnergyCostMultiplier = 1.20f,
+                    HoldDrainPerSecond = 9.0f,
+                    MoveSpeedMultiplier = 0.40f,
+                    CanBlockRanged = false
+                }
+                : new BlockProfile
+                {
+                    DamageMitigation = 1.0f,
+                    BlockArcDegrees = 105f,
+                    EnergyCostMultiplier = 1.60f,
+                    HoldDrainPerSecond = 11.0f,
+                    MoveSpeedMultiplier = 0.45f,
+                    CanBlockRanged = false
+                };
+
+            float weaponMaterialBonus = GetMaterialStabilityBonus(activeWeapon);
+            weaponProfile.EnergyCostMultiplier = Mathf.Max(0.55f, weaponProfile.EnergyCostMultiplier * (1f - weaponMaterialBonus * 0.10f) * Mathf.Lerp(1.10f, 0.60f, weaponBlockMastery));
+            weaponProfile.HoldDrainPerSecond *= Mathf.Lerp(1.10f, 0.65f, weaponBlockMastery);
+            weaponProfile.MoveSpeedMultiplier = Mathf.Clamp(weaponProfile.MoveSpeedMultiplier + 0.22f * weaponBlockMastery, 0.25f, 0.75f);
+            return weaponProfile;
+        }
+
+        /// <summary>
+        /// Attempts to block an incoming attack against the player.
+        /// Returns true if the attack was intercepted within the player's guard arc.
+        /// </summary>
+        public bool TryBlockIncomingAttack(Vector3 directionToAttacker, bool isRanged, ref int damage, out bool guardBroken)
+        {
+            guardBroken = false;
+
+            if (!isBlocking || damage <= 0)
+                return false;
+
+            if (mainCamera == null)
+                mainCamera = GameManager.Instance.MainCameraObject;
+
+            if (mainCamera == null)
+                return false;
+
+            BlockProfile profile = GetCurrentBlockProfile();
+
+            // Only shields can block ranged arrow attacks
+            if (isRanged && !profile.CanBlockRanged)
+                return false;
+
+            // Directional frontal arc check on horizontal plane (skip angle check at point-blank overlap)
+            Vector3 flatForward = mainCamera.transform.forward;
+            flatForward.y = 0f;
+            Vector3 flatToAttacker = directionToAttacker;
+            flatToAttacker.y = 0f;
+
+            if (flatForward.sqrMagnitude > 0.0001f && flatToAttacker.sqrMagnitude > 0.35f * 0.35f)
+            {
+                float angle = Vector3.Angle(flatForward.normalized, flatToAttacker.normalized);
+                if (angle > profile.BlockArcDegrees * 0.5f)
+                    return false;
+            }
+
+            float energyCost = Mathf.Clamp((10f + damage * 1.1f) * profile.EnergyCostMultiplier, 6f, 80f);
+            bool usingShield = HoldingShield;
+
+            if (guardEnergy >= energyCost)
+            {
+                guardEnergy -= energyCost;
+                guardRegenDelayTimer = guardRegenDelay;
+                damage = Mathf.FloorToInt(damage * (1f - profile.DamageMitigation));
+                if (guardEnergy <= 0f)
+                {
+                    guardEnergy = 0f;
+                    isBlocking = false;
+                }
+            }
+            else
+            {
+                // Guard break: mitigate proportionally to remaining energy, then stagger guard
+                float absorbedFraction = (energyCost > 0f) ? Mathf.Clamp01(guardEnergy / energyCost) : 0f;
+                float effectiveMitigation = profile.DamageMitigation * absorbedFraction;
+                damage = Mathf.FloorToInt(damage * (1f - effectiveMitigation));
+
+                guardEnergy = 0f;
+                float blockMastery = (playerEntity != null) ? Mathf.Clamp01(playerEntity.BlockSkill / 100f) : 0f;
+                guardBreakTimer = Mathf.Lerp(maxGuardBreakDuration, minGuardBreakDuration, blockMastery);
+                guardRegenDelayTimer = guardBreakRegenDelay;
+                isBlocking = false;
+                guardBroken = true;
+
+                DaggerfallUI.Instance.PopupMessage("Guard broken!");
+            }
+
+            // Tally Block skill (shields train Block faster; weapons also tally their weapon skill)
+            if (playerEntity != null)
+            {
+                if (usingShield)
+                {
+                    playerEntity.TallyBlockSkill(2);
+                }
+                else
+                {
+                    playerEntity.TallyBlockSkill(1);
+                    DaggerfallUnityItem activeWeapon = usingRightHand ? currentRightHandWeapon : currentLeftHandWeapon;
+                    if (activeWeapon != null)
+                        playerEntity.TallySkill(activeWeapon.GetWeaponSkillID(), 1);
+                    else
+                        playerEntity.TallySkill(DFCareer.Skills.HandToHand, 1);
+                }
+            }
+
+            blockImpactFlash = 1f;
+
+            if (ScreenWeapon)
+                ScreenWeapon.PlayBlockSound(usingShield, guardBroken);
+
+            return true;
+        }
+
+        float GetMaterialStabilityBonus(DaggerfallUnityItem item)
+        {
+            if (item == null)
+                return 0f;
+
+            MetalTypes metal = DaggerfallUnity.Instance.ItemHelper.ConvertItemMaterialToAPIMetalType(item);
+            switch (metal)
+            {
+                case MetalTypes.Iron: return 0.0f;
+                case MetalTypes.Steel: return 0.15f;
+                case MetalTypes.Silver: return 0.25f;
+                case MetalTypes.Elven: return 0.35f;
+                case MetalTypes.Dwarven: return 0.50f;
+                case MetalTypes.Mithril: return 0.65f;
+                case MetalTypes.Adamantium: return 0.75f;
+                case MetalTypes.Ebony: return 0.88f;
+                case MetalTypes.Orcish: return 0.94f;
+                case MetalTypes.Daedric: return 1.0f;
+                default: return 0.1f;
+            }
+        }
+
+        float GetEffectiveBlockMastery(bool usingShield, DaggerfallUnityItem activeWeapon)
+        {
+            if (playerEntity == null)
+                return 0f;
+
+            float blockSkillNorm = Mathf.Clamp01(playerEntity.BlockSkill / 100f);
+            if (usingShield)
+                return blockSkillNorm;
+
+            DFCareer.Skills weaponSkill = (activeWeapon != null)
+                ? activeWeapon.GetWeaponSkillID()
+                : DFCareer.Skills.HandToHand;
+            float weaponSkillNorm = Mathf.Clamp01(playerEntity.Skills.GetLiveSkillValue(weaponSkill) / 100f);
+            return (blockSkillNorm + weaponSkillNorm) * 0.5f;
+        }
+
+        void UpdateGuardEnergyAndTimers()
+        {
+            float blockSkillNorm = 0f;
+            if (playerEntity != null)
+            {
+                blockSkillNorm = Mathf.Clamp01(playerEntity.BlockSkill / 100f);
+                maxGuardEnergy = Mathf.Max(
+                    45f,
+                    55f + playerEntity.Stats.LiveEndurance * 0.35f + playerEntity.Stats.LiveStrength * 0.15f + playerEntity.BlockSkill * 0.50f);
+                if (!guardEnergyInitialized)
+                {
+                    guardEnergy = maxGuardEnergy;
+                    guardEnergyInitialized = true;
+                }
+                else if (guardEnergy > maxGuardEnergy)
+                {
+                    guardEnergy = maxGuardEnergy;
+                }
+            }
+
+            if (GameManager.IsGamePaused)
+                return;
+
+            float dt = Time.deltaTime;
+
+            if (guardBreakTimer > 0f)
+                guardBreakTimer = Mathf.Max(0f, guardBreakTimer - dt);
+
+            if (guardRegenDelayTimer > 0f)
+                guardRegenDelayTimer = Mathf.Max(0f, guardRegenDelayTimer - dt);
+
+            if (isBlocking)
+            {
+                float holdDrain = GetCurrentBlockProfile().HoldDrainPerSecond;
+                guardEnergy = Mathf.Max(0f, guardEnergy - holdDrain * dt);
+                guardRegenDelayTimer = guardRegenDelay;
+                if (guardEnergy <= 0f)
+                    isBlocking = false;
+            }
+            else if (guardRegenDelayTimer <= 0f && guardEnergy < maxGuardEnergy)
+            {
+                // Regenerate guard energy when guard is lowered and delay has elapsed
+                float baseRegen = Mathf.Lerp(minGuardRegenRate, maxGuardRegenRate, blockSkillNorm);
+                float rate = IsGuardBroken ? baseRegen * 0.5f : baseRegen;
+                guardEnergy = Mathf.Min(maxGuardEnergy, guardEnergy + rate * dt);
+            }
+
+            if (blockImpactFlash > 0f)
+                blockImpactFlash = Mathf.Max(0f, blockImpactFlash - blockImpactFlashDecay * dt);
         }
 
         // Returns true if hit the environment
@@ -651,10 +1037,12 @@ namespace DaggerfallWorkshop.Game
 
             // Handle shields
             holdingShield = false;
+            equippedShield = null;
             if (leftHandItem != null && leftHandItem.IsShield)
             {
                 usingRightHand = true;
                 holdingShield = true;
+                equippedShield = leftHandItem;
                 leftHandItem = null;
                 if (currentLeftHandWeapon == null || !currentLeftHandWeapon.IsShield)
                     UpdateLeftHandGfxCache(null); // Cache melee graphics in case shield is unequipped later.
