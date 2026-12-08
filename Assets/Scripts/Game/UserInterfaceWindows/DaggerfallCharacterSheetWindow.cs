@@ -306,6 +306,35 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
 
+            // Include standalone Block skill in Misc Skills two-column list
+            if (twoColumn)
+            {
+                int blockStartX = secondColumn ? 136 : 0;
+                if (!secondColumn && tokens.Count > 0)
+                    tokens.Add(TextFile.NewLineToken);
+
+                TextFile.Formatting blockFormat = playerEntity.BlockSkillRecentlyRaised
+                    ? TextFile.Formatting.TextHighlight
+                    : TextFile.Formatting.Text;
+
+                TextFile.Token posToken = new TextFile.Token();
+                posToken.formatting = TextFile.Formatting.PositionPrefix;
+
+                if (blockStartX != 0)
+                {
+                    posToken.x = blockStartX;
+                    tokens.Add(posToken);
+                }
+
+                tokens.Add(new TextFile.Token() { formatting = blockFormat, text = "Block" });
+                posToken.x = blockStartX + 85;
+                tokens.Add(posToken);
+                tokens.Add(new TextFile.Token() { formatting = blockFormat, text = string.Format("{0}%", playerEntity.BlockSkill) });
+                posToken.x = blockStartX + 112;
+                tokens.Add(posToken);
+                tokens.Add(new TextFile.Token() { formatting = blockFormat, text = DaggerfallUnity.TextProvider.GetAbbreviatedStatName(DFCareer.Stats.Endurance) });
+            }
+
             if (showHandToHandDamage)
             {
                 tokens.Add(TextFile.NewLineToken);

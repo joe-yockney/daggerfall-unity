@@ -121,6 +121,9 @@ namespace DaggerfallWorkshop.Game.Serialization
             data.playerEntity.currentMagicka = entity.CurrentMagicka;
             data.playerEntity.currentBreath = entity.CurrentBreath;
             data.playerEntity.skillUses = entity.SkillUses;
+            data.playerEntity.blockSkill = entity.BlockSkill;
+            data.playerEntity.blockSkillUses = entity.BlockSkillUses;
+            data.playerEntity.blockSkillRecentlyRaised = entity.BlockSkillRecentlyRaised;
             data.playerEntity.timeOfLastSkillIncreaseCheck = entity.TimeOfLastSkillIncreaseCheck;
             data.playerEntity.skillsRecentlyRaised = entity.SkillsRecentlyRaised;
             data.playerEntity.timeOfLastSkillTraining = entity.TimeOfLastSkillTraining;
@@ -289,6 +292,16 @@ namespace DaggerfallWorkshop.Game.Serialization
             entity.SetMagicka(data.playerEntity.currentMagicka, true);
             entity.CurrentBreath = data.playerEntity.currentBreath;
             entity.SkillUses = data.playerEntity.skillUses;
+            if (data.playerEntity.blockSkill > 0)
+            {
+                entity.BlockSkill = data.playerEntity.blockSkill;
+                entity.BlockSkillUses = data.playerEntity.blockSkillUses;
+                entity.BlockSkillRecentlyRaised = data.playerEntity.blockSkillRecentlyRaised;
+            }
+            else
+            {
+                entity.InitializeDefaultBlockSkill();
+            }
             entity.SkillsRecentlyRaised = (data.playerEntity.skillsRecentlyRaised != null ? data.playerEntity.skillsRecentlyRaised : new uint[2]);
             entity.TimeOfLastSkillIncreaseCheck = data.playerEntity.timeOfLastSkillIncreaseCheck;
             entity.TimeOfLastSkillTraining = data.playerEntity.timeOfLastSkillTraining;

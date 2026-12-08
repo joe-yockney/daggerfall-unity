@@ -48,8 +48,10 @@ namespace DaggerfallWorkshop.Game
 
         const float guardRegenDelay = 0.55f;
         const float guardBreakRegenDelay = 1.0f;
-        const float guardRegenRate = 30f;
-        const float guardBreakDuration = 1.6f;
+        const float minGuardRegenRate = 26f;
+        const float maxGuardRegenRate = 44f;
+        const float maxGuardBreakDuration = 1.8f;
+        const float minGuardBreakDuration = 1.0f;
         const float minBlockStartEnergy = 15f;
         const float blockImpactFlashDecay = 4.5f;
 
@@ -587,20 +589,24 @@ namespace DaggerfallWorkshop.Game
                 }
 
                 float materialBonus = GetMaterialStabilityBonus(equippedShield);
-                profile.EnergyCostMultiplier = Mathf.Max(0.30f, profile.EnergyCostMultiplier * (1f - materialBonus * 0.15f));
+                float blockMastery = GetEffectiveBlockMastery(true, null);
+                profile.EnergyCostMultiplier = Mathf.Max(0.22f, profile.EnergyCostMultiplier * (1f - materialBonus * 0.15f) * Mathf.Lerp(1.10f, 0.60f, blockMastery));
+                profile.HoldDrainPerSecond *= Mathf.Lerp(1.10f, 0.65f, blockMastery);
+                profile.MoveSpeedMultiplier = Mathf.Clamp(profile.MoveSpeedMultiplier + 0.22f * blockMastery, 0.25f, 0.75f);
                 return profile;
             }
 
             DaggerfallUnityItem activeWeapon = usingRightHand ? currentRightHandWeapon : currentLeftHandWeapon;
+            float weaponBlockMastery = GetEffectiveBlockMastery(false, activeWeapon);
             if (activeWeapon == null)
             {
                 return new BlockProfile
                 {
                     DamageMitigation = 0.50f,
                     BlockArcDegrees = 90f,
-                    EnergyCostMultiplier = 2.00f,
-                    HoldDrainPerSecond = 13.0f,
-                    MoveSpeedMultiplier = 0.50f,
+                    EnergyCostMultiplier = 2.00f * Mathf.Lerp(1.10f, 0.65f, weaponBlockMastery),
+                    HoldDrainPerSecond = 13.0f * Mathf.Lerp(1.10f, 0.70f, weaponBlockMastery),
+                    MoveSpeedMultiplier = Mathf.Clamp(0.50f + 0.20f * weaponBlockMastery, 0.30f, 0.75f),
                     CanBlockRanged = false
                 };
             }
@@ -627,7 +633,9 @@ namespace DaggerfallWorkshop.Game
                 };
 
             float weaponMaterialBonus = GetMaterialStabilityBonus(activeWeapon);
-            weaponProfile.EnergyCostMultiplier = Mathf.Max(0.95f, weaponProfile.EnergyCostMultiplier * (1f - weaponMaterialBonus * 0.10f));
+            weaponProfile.EnergyCostMultiplier = Mathf.Max(0.55f, weaponProfile.EnergyCostMultiplier * (1f - weaponMaterialBonus * 0.10f) * Mathf.Lerp(1.10f, 0.60f, weaponBlockMastery));
+            weaponProfile.HoldDrainPerSecond *= Mathf.Lerp(1.10f, 0.65f, weaponBlockMastery);
+            weaponProfile.MoveSpeedMultiplier = Mathf.Clamp(weaponProfile.MoveSpeedMultiplier + 0.22f * weaponBlockMastery, 0.25f, 0.75f);
             return weaponProfile;
         }
 
@@ -684,12 +692,31 @@ namespace DaggerfallWorkshop.Game
                 damage = Mathf.FloorToInt(damage * (1f - effectiveMitigation));
 
                 guardEnergy = 0f;
-                guardBreakTimer = guardBreakDuration;
+                float blockMastery = (playerEntity != null) ? Mathf.Clamp01(playerEntity.BlockSkill / 100f) : 0f;
+                guardBreakTimer = Mathf.Lerp(maxGuardBreakDuration, minGuardBreakDuration, blockMastery);
                 guardRegenDelayTimer = guardBreakRegenDelay;
                 isBlocking = false;
                 guardBroken = true;
 
                 DaggerfallUI.Instance.PopupMessage("Guard broken!");
+            }
+
+            // Tally Block skill (shields train Block faster; weapons also tally their weapon skill)
+            if (playerEntity != null)
+            {
+                if (usingShield)
+                {
+                    playerEntity.TallyBlockSkill(2);
+                }
+                else
+                {
+                    playerEntity.TallyBlockSkill(1);
+                    DaggerfallUnityItem activeWeapon = usingRightHand ? currentRightHandWeapon : currentLeftHandWeapon;
+                    if (activeWeapon != null)
+                        playerEntity.TallySkill(activeWeapon.GetWeaponSkillID(), 1);
+                    else
+                        playerEntity.TallySkill(DFCareer.Skills.HandToHand, 1);
+                }
             }
 
             blockImpactFlash = 1f;
@@ -722,11 +749,31 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        float GetEffectiveBlockMastery(bool usingShield, DaggerfallUnityItem activeWeapon)
+        {
+            if (playerEntity == null)
+                return 0f;
+
+            float blockSkillNorm = Mathf.Clamp01(playerEntity.BlockSkill / 100f);
+            if (usingShield)
+                return blockSkillNorm;
+
+            DFCareer.Skills weaponSkill = (activeWeapon != null)
+                ? activeWeapon.GetWeaponSkillID()
+                : DFCareer.Skills.HandToHand;
+            float weaponSkillNorm = Mathf.Clamp01(playerEntity.Skills.GetLiveSkillValue(weaponSkill) / 100f);
+            return (blockSkillNorm + weaponSkillNorm) * 0.5f;
+        }
+
         void UpdateGuardEnergyAndTimers()
         {
+            float blockSkillNorm = 0f;
             if (playerEntity != null)
             {
-                maxGuardEnergy = Mathf.Max(40f, 60f + playerEntity.Stats.LiveEndurance * 0.4f + playerEntity.Stats.LiveStrength * 0.2f);
+                blockSkillNorm = Mathf.Clamp01(playerEntity.BlockSkill / 100f);
+                maxGuardEnergy = Mathf.Max(
+                    45f,
+                    55f + playerEntity.Stats.LiveEndurance * 0.35f + playerEntity.Stats.LiveStrength * 0.15f + playerEntity.BlockSkill * 0.50f);
                 if (!guardEnergyInitialized)
                 {
                     guardEnergy = maxGuardEnergy;
@@ -760,7 +807,8 @@ namespace DaggerfallWorkshop.Game
             else if (guardRegenDelayTimer <= 0f && guardEnergy < maxGuardEnergy)
             {
                 // Regenerate guard energy when guard is lowered and delay has elapsed
-                float rate = IsGuardBroken ? guardRegenRate * 0.5f : guardRegenRate;
+                float baseRegen = Mathf.Lerp(minGuardRegenRate, maxGuardRegenRate, blockSkillNorm);
+                float rate = IsGuardBroken ? baseRegen * 0.5f : baseRegen;
                 guardEnergy = Mathf.Min(maxGuardEnergy, guardEnergy + rate * dt);
             }
 

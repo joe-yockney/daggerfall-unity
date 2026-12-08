@@ -67,6 +67,9 @@ namespace DaggerfallWorkshop.Game.Entity
         protected PlayerNotebook notebook = new PlayerNotebook();
 
         protected short[] skillUses;
+        protected short blockSkill = 0;
+        protected short blockSkillUses = 0;
+        protected bool blockSkillRecentlyRaised = false;
         protected uint[] skillsRecentlyRaised = new uint[2];
         protected uint timeOfLastSkillIncreaseCheck = 0;
         protected uint timeOfLastSkillTraining = 0;
@@ -160,6 +163,29 @@ namespace DaggerfallWorkshop.Game.Entity
         public PersistentGlobalVars GlobalVars { get { return globalVars; } }
         public PlayerNotebook Notebook { get { return notebook; } }
         public short[] SkillUses { get { return skillUses; } set { skillUses = value; } }
+        public short BlockSkill
+        {
+            get
+            {
+                if (blockSkill <= 0)
+                    InitializeDefaultBlockSkill();
+                return blockSkill;
+            }
+            set
+            {
+                blockSkill = (short)Mathf.Clamp(value, 1, 100);
+            }
+        }
+        public short BlockSkillUses
+        {
+            get { return blockSkillUses; }
+            set { blockSkillUses = (short)Mathf.Clamp(value, 0, 20000); }
+        }
+        public bool BlockSkillRecentlyRaised
+        {
+            get { return blockSkillRecentlyRaised; }
+            set { blockSkillRecentlyRaised = value; }
+        }
         public uint[] SkillsRecentlyRaised { get { return skillsRecentlyRaised; } set { skillsRecentlyRaised = value; } }
         public uint TimeOfLastSkillIncreaseCheck { get { return timeOfLastSkillIncreaseCheck; } set { timeOfLastSkillIncreaseCheck = value; } }
         public uint TimeOfLastSkillTraining { get { return timeOfLastSkillTraining; } set { timeOfLastSkillTraining = value; } }
@@ -228,6 +254,69 @@ namespace DaggerfallWorkshop.Game.Entity
         public void ResetSkillsRecentlyRaised()
         {
             Array.Clear(skillsRecentlyRaised, 0, 2);
+            blockSkillRecentlyRaised = false;
+        }
+
+        /// <summary>
+        /// Computes a sensible starting Block skill from career shield permissions, martial skills, and attributes.
+        /// Used for new characters and when migrating older saves that predate the Block skill.
+        /// </summary>
+        public void InitializeDefaultBlockSkill()
+        {
+            int startingBlock = 5;
+
+            if (stats != null)
+            {
+                int statBonus = (stats.PermanentEndurance + stats.PermanentStrength - 80) / 8;
+                if (statBonus > 0)
+                    startingBlock += statBonus;
+            }
+
+            if (career != null)
+            {
+                // Reward classes permitted to use shields
+                if (!career.IsShieldForbidden(DFCareer.ShieldFlags.Buckler))
+                    startingBlock += 2;
+                if (!career.IsShieldForbidden(DFCareer.ShieldFlags.RoundShield))
+                    startingBlock += 2;
+                if (!career.IsShieldForbidden(DFCareer.ShieldFlags.KiteShield))
+                    startingBlock += 2;
+                if (!career.IsShieldForbidden(DFCareer.ShieldFlags.TowerShield))
+                    startingBlock += 2;
+
+                // Reward martial primary skills
+                List<DFCareer.Skills> primarySkills = GetPrimarySkills();
+                for (int i = 0; i < primarySkills.Count; i++)
+                {
+                    DFCareer.Skills s = primarySkills[i];
+                    if (s == DFCareer.Skills.LongBlade ||
+                        s == DFCareer.Skills.ShortBlade ||
+                        s == DFCareer.Skills.Axe ||
+                        s == DFCareer.Skills.BluntWeapon ||
+                        s == DFCareer.Skills.HandToHand ||
+                        s == DFCareer.Skills.Dodging)
+                    {
+                        startingBlock += 5;
+                        break;
+                    }
+                }
+            }
+
+            blockSkill = (short)Mathf.Clamp(startingBlock, 5, 35);
+            blockSkillUses = 0;
+            blockSkillRecentlyRaised = false;
+        }
+
+        /// <summary>
+        /// Tallies usage toward advancing the standalone Block skill.
+        /// </summary>
+        public void TallyBlockSkill(short amount)
+        {
+            if (blockSkill <= 0)
+                InitializeDefaultBlockSkill();
+
+            int updated = blockSkillUses + amount;
+            blockSkillUses = (short)Mathf.Clamp(updated, 0, 20000);
         }
 
         public RaceTemplate GetLiveRaceTemplate()
@@ -879,6 +968,7 @@ namespace DaggerfallWorkshop.Game.Entity
                 FillVitalSigns();
 
             timeOfLastSkillIncreaseCheck = DaggerfallUnity.Instance.WorldTime.Now.ToClassicDaggerfallTime();
+            InitializeDefaultBlockSkill();
 
             DaggerfallUnity.LogMessage("Assigned character " + this.name, true);
         }
@@ -1184,6 +1274,7 @@ namespace DaggerfallWorkshop.Game.Entity
                 name = testPlayerName;
                 stats.SetDefaults();
                 skills.SetDefaults();
+                InitializeDefaultBlockSkill();
                 FillVitalSigns();
                 for (int i = 0; i < ArmorValues.Length; i++)
                 {
@@ -1407,6 +1498,25 @@ namespace DaggerfallWorkshop.Game.Entity
                             }
                         }
                     }
+                }
+            }
+
+            // Check standalone Block skill advancement using the standard Daggerfall curve
+            if (blockSkill <= 0)
+                InitializeDefaultBlockSkill();
+
+            const int blockAdvancementMultiplier = 2;
+            int blockUsesNeeded = FormulaHelper.CalculateSkillUsesForAdvancement(blockSkill, blockAdvancementMultiplier, Career.AdvancementMultiplier, level);
+            int blockReflexesMod = 0x10000 - (((int)reflexes - 2) << 13);
+            int calculatedBlockUses = (blockSkillUses * blockReflexesMod) >> 16;
+            if (calculatedBlockUses >= blockUsesNeeded)
+            {
+                blockSkillUses = 0;
+                if (blockSkill < 100)
+                {
+                    blockSkill++;
+                    blockSkillRecentlyRaised = true;
+                    DaggerfallUI.Instance.PopupMessage(TextManager.Instance.GetLocalizedText("skillImprove").Replace("%s", "Block"));
                 }
             }
 

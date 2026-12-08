@@ -170,6 +170,9 @@ namespace DaggerfallWorkshop.Game.Serialization
         public int currentMagicka;
         public int currentBreath;
         public short[] skillUses;
+        public short blockSkill;
+        public short blockSkillUses;
+        public bool blockSkillRecentlyRaised;
         public uint timeOfLastSkillIncreaseCheck;
         public uint[] skillsRecentlyRaised;
         public int startingLevelUpSkillSum;
