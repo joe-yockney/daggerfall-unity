@@ -379,6 +379,7 @@ namespace DaggerfallWorkshop.Game
             PrintScreen,
 
             AutoRun,
+            Block,
 
             Unknown,
         }
@@ -1003,18 +1004,19 @@ namespace DaggerfallWorkshop.Game
 
             setBinding(KeyCode.Backspace, Actions.CastSpell, true);
             setBinding(KeyCode.Q, Actions.RecastSpell, true);
-            setBinding(KeyCode.E, Actions.AbortSpell, true);
+            setBinding(KeyCode.X, Actions.AbortSpell, true);
             setBinding(KeyCode.U, Actions.UseMagicItem, true);
 
             setBinding(KeyCode.Z, Actions.ReadyWeapon, true);
-            setBinding(KeyCode.Mouse1, Actions.SwingWeapon, true);
+            setBinding(KeyCode.Mouse0, Actions.SwingWeapon, true);
+            setBinding(KeyCode.Mouse1, Actions.Block, true);
             setBinding(KeyCode.H, Actions.SwitchHand, true);
 
             setBinding(KeyCode.I, Actions.Status, true);
             setBinding(KeyCode.F5, Actions.CharacterSheet, true);
             setBinding(KeyCode.F6, Actions.Inventory, true);
 
-            setBinding(KeyCode.Mouse0, Actions.ActivateCenterObject, true);
+            setBinding(KeyCode.E, Actions.ActivateCenterObject, true);
             setBinding(KeyCode.Return, Actions.ActivateCursor, true);
 
             setBinding(KeyCode.Insert, Actions.LookUp, true);

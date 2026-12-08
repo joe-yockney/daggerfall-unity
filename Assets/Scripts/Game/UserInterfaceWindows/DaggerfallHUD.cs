@@ -35,6 +35,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         HUDCrosshair crosshair = new HUDCrosshair();
         HUDVitals vitals = new HUDVitals();
         HUDBreathBar breathBar = new HUDBreathBar();
+        HUDGuardBar guardBar = new HUDGuardBar();
         HUDCompass compass = new HUDCompass();
         HUDFlickerController flickerController = new HUDFlickerController();
         HUDInteractionModeIcon interactionModeIcon;
@@ -55,6 +56,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public bool ShowCrosshair { get; set; }
         public bool ShowVitals { get; set; }
         public bool ShowBreathBar { get; set; }
+        public bool ShowGuardBar { get; set; }
         public bool ShowCompass { get; set; }
         public bool ShowInteractionModeIcon { get; set; }
         public bool ShowLocalQuestPlaces { get; set; }
@@ -86,6 +88,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public HUDBreathBar HUDBreathBar
         {
             get { return breathBar; }
+        }
+
+        public HUDGuardBar HUDGuardBar
+        {
+            get { return guardBar; }
         }
 
         public HUDCompass HUDCompass
@@ -147,6 +154,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ShowCrosshair = DaggerfallUnity.Settings.Crosshair;
             ShowVitals = true;
             ShowBreathBar = true;
+            ShowGuardBar = true;
             ShowCompass = true;
             ShowInteractionModeIcon = DaggerfallUnity.Settings.InteractionModeIcon.ToLower() != "none";
             ShowEscortingFaces = true;
@@ -158,6 +166,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ParentPanel.Components.Add(crosshair);
             ParentPanel.Components.Add(vitals);
             ParentPanel.Components.Add(breathBar);
+            ParentPanel.Components.Add(guardBar);
             ParentPanel.Components.Add(compass);
             ParentPanel.Components.Add(interactionModeIcon);
             ParentPanel.Components.Add(flickerController);
@@ -201,6 +210,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             crosshair.Enabled = ShowCrosshair;
             vitals.Enabled = ShowVitals;
             breathBar.Enabled = ShowBreathBar;
+            guardBar.Enabled = ShowGuardBar;
             compass.Enabled = ShowCompass;
             interactionModeIcon.Enabled = ShowInteractionModeIcon;
             placeMarker.Enabled = ShowLocalQuestPlaces;
@@ -246,6 +256,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             compass.Scale = NativePanel.LocalScale;
             vitals.Scale = NativePanel.LocalScale;
             breathBar.Scale = NativePanel.LocalScale;
+            guardBar.Scale = NativePanel.LocalScale;
             crosshair.CrosshairScale = CrosshairScale;
             interactionModeIcon.Scale = NativePanel.LocalScale;
             arrowCountTextLabel.Scale = NativePanel.LocalScale;
@@ -333,6 +344,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 largeHUD.Enabled = false;
                 vitals.Enabled = false;
+                guardBar.Enabled = false;
                 crosshair.Enabled = false;
                 compass.Enabled = false;
             }

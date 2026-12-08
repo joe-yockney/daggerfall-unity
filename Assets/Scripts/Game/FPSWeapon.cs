@@ -305,6 +305,28 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        public void PlayBlockSound(bool isShield, bool guardBroken)
+        {
+            if (!dfAudioSource)
+                return;
+
+            float previousPitch = dfAudioSource.AudioSource.pitch;
+            if (guardBroken)
+            {
+                dfAudioSource.AudioSource.pitch = 0.72f;
+                dfAudioSource.PlayOneShot((int)SoundClips.Hit1, 0, 1.2f);
+            }
+            else
+            {
+                int parrySound = (int)SoundClips.Parry1 + UnityEngine.Random.Range(0, 9);
+                dfAudioSource.AudioSource.pitch = isShield
+                    ? UnityEngine.Random.Range(0.80f, 0.92f)
+                    : UnityEngine.Random.Range(1.04f, 1.16f);
+                dfAudioSource.PlayOneShot(parrySound, 0, isShield ? 1.15f : 1.0f);
+            }
+            dfAudioSource.AudioSource.pitch = previousPitch;
+        }
+
         public void PlayAttackVoice(SoundClips customSound = SoundClips.None)
         {
             if (dfAudioSource)

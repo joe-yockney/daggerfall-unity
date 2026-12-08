@@ -138,7 +138,7 @@ namespace DaggerfallWorkshop.Game
 
             EnemyEntity entity = entityBehaviour.Entity as EnemyEntity;
             if (senses.Target == GameManager.Instance.PlayerEntityBehaviour)
-                damage = ApplyDamageToPlayer(entity.ItemEquipTable.GetItem(Items.EquipSlots.RightHand));
+                damage = ApplyDamageToPlayer(entity.ItemEquipTable.GetItem(Items.EquipSlots.RightHand), true, -direction);
             else
                 damage = ApplyDamageToNonPlayer(entity.ItemEquipTable.GetItem(Items.EquipSlots.RightHand), direction, true);
 
@@ -242,7 +242,7 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        private int ApplyDamageToPlayer(Items.DaggerfallUnityItem weapon)
+        private int ApplyDamageToPlayer(Items.DaggerfallUnityItem weapon, bool isRanged = false, Vector3? incomingDirectionOverride = null)
         {
             const int doYouSurrenderToGuardsTextID = 15;
 
@@ -252,8 +252,19 @@ namespace DaggerfallWorkshop.Game
             // Calculate damage
             damage = FormulaHelper.CalculateAttackDamage(entity, playerEntity, false, 0, weapon);
 
+            // Check if player actively blocked this attack
+            bool attackBlocked = false;
+            bool guardBroken = false;
+            if (damage > 0 && GameManager.Instance.WeaponManager != null && GameManager.Instance.WeaponManager.IsBlocking)
+            {
+                Vector3 directionToAttacker = incomingDirectionOverride.HasValue
+                    ? incomingDirectionOverride.Value
+                    : (transform.position - GameManager.Instance.PlayerObject.transform.position);
+                attackBlocked = GameManager.Instance.WeaponManager.TryBlockIncomingAttack(directionToAttacker, isRanged, ref damage, out guardBroken);
+            }
+
             // Break any "normal power" concealment effects on enemy
-            if (entity.IsMagicallyConcealedNormalPower && damage > 0)
+            if (entity.IsMagicallyConcealedNormalPower && (damage > 0 || attackBlocked))
                 EntityEffectManager.BreakNormalPowerConcealmentEffects(entityBehaviour);
 
             // Tally player's dodging skill
@@ -289,12 +300,12 @@ namespace DaggerfallWorkshop.Game
                     // Surrender dialogue has been shown and player refused to surrender
                     // Guard damages player if player can survive hit, or if hit is fatal but guard rejects player's forced surrender
                     else if (playerEntity.CurrentHealth > damage || !playerEntity.SurrenderToCityGuards(false))
-                        SendDamageToPlayer();
+                        SendDamageToPlayer(!attackBlocked || guardBroken);
                 }
                 else
-                    SendDamageToPlayer();
+                    SendDamageToPlayer(!attackBlocked || guardBroken);
             }
-            else
+            else if (!attackBlocked)
                 sounds.PlayMissSound(weapon);
 
             return damage;
@@ -401,9 +412,12 @@ namespace DaggerfallWorkshop.Game
                 SendDamageToPlayer();
         }
 
-        private void SendDamageToPlayer()
+        private void SendDamageToPlayer(bool playHitSound = true)
         {
             GameManager.Instance.PlayerObject.SendMessage("RemoveHealth", damage);
+
+            if (!playHitSound)
+                return;
 
             EnemyEntity entity = entityBehaviour.Entity as EnemyEntity;
             Items.DaggerfallUnityItem weapon = entity.ItemEquipTable.GetItem(Items.EquipSlots.RightHand);
