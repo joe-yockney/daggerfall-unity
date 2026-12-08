@@ -207,7 +207,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Update HUD visibility
             popupText.Enabled = ShowPopupText;
             midScreenTextLabel.Enabled = ShowMidScreenText;
-            crosshair.Enabled = ShowCrosshair;
+            WeaponManager weaponManager = GameManager.Instance.WeaponManager;
+            bool showBlockCrosshair = weaponManager != null && (weaponManager.IsBlocking || (weaponManager.IsGuardBroken && weaponManager.BlockImpactFlash > 0f));
+            crosshair.DrawBaseCrosshair = ShowCrosshair;
+            crosshair.Enabled = ShowCrosshair || showBlockCrosshair;
             vitals.Enabled = ShowVitals;
             breathBar.Enabled = ShowBreathBar;
             guardBar.Enabled = ShowGuardBar;

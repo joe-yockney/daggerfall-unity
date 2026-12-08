@@ -26,6 +26,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         public Texture2D CrosshairTexture;
         public Texture2D BlockShieldTexture;
         public float CrosshairScale = 1.0f;
+        public bool DrawBaseCrosshair = true;
 
         Color32 shieldBlockTint = new Color32(150, 218, 255, 235);
         Color32 weaponBlockTint = new Color32(236, 192, 92, 225);
@@ -74,7 +75,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
             WeaponManager weaponManager = GameManager.Instance.WeaponManager;
             bool showBlockIcon = weaponManager != null && (weaponManager.IsBlocking || (weaponManager.IsGuardBroken && weaponManager.BlockImpactFlash > 0f));
 
-            base.Draw();
+            if (DrawBaseCrosshair)
+                base.Draw();
 
             if (showBlockIcon && BlockShieldTexture)
             {

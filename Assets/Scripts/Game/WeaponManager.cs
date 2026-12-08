@@ -20,6 +20,7 @@ using DaggerfallWorkshop.Game.UserInterfaceWindows;
 using DaggerfallWorkshop.Game.Formulas;
 using DaggerfallWorkshop.Game.MagicAndEffects;
 using DaggerfallWorkshop.Game.MagicAndEffects.MagicEffects;
+using DaggerfallWorkshop.Game.Serialization;
 using DaggerfallWorkshop.Game.Utility;
 using DaggerfallWorkshop.Utility;
 
@@ -242,6 +243,18 @@ namespace DaggerfallWorkshop.Game
             _gesture = new Gesture();
             _longestDim = Mathf.Max(Screen.width, Screen.height);
             SetMelee(ScreenWeapon);
+
+            SaveLoadManager.OnLoad += SaveLoadManager_OnLoad;
+        }
+
+        void OnDestroy()
+        {
+            SaveLoadManager.OnLoad -= SaveLoadManager_OnLoad;
+        }
+
+        void SaveLoadManager_OnLoad(SaveData_v1 saveData)
+        {
+            ResetGuardState();
         }
 
         void Update()
@@ -509,6 +522,15 @@ namespace DaggerfallWorkshop.Game
             ShowWeapons(false);
         }
 
+        public void ResetGuardState()
+        {
+            isBlocking = false;
+            guardBreakTimer = 0f;
+            guardRegenDelayTimer = 0f;
+            blockImpactFlash = 0f;
+            guardEnergyInitialized = false;
+        }
+
         public void Reset()
         {
             usingRightHand = true;
@@ -516,11 +538,7 @@ namespace DaggerfallWorkshop.Game
             equippedShield = null;
             currentRightHandWeapon = null;
             currentLeftHandWeapon = null;
-            isBlocking = false;
-            guardBreakTimer = 0f;
-            guardRegenDelayTimer = 0f;
-            blockImpactFlash = 0f;
-            guardEnergyInitialized = false;
+            ResetGuardState();
             SheathWeapons();
         }
 
@@ -683,6 +701,11 @@ namespace DaggerfallWorkshop.Game
                 guardEnergy -= energyCost;
                 guardRegenDelayTimer = guardRegenDelay;
                 damage = Mathf.FloorToInt(damage * (1f - profile.DamageMitigation));
+                if (guardEnergy <= 0f)
+                {
+                    guardEnergy = 0f;
+                    isBlocking = false;
+                }
             }
             else
             {

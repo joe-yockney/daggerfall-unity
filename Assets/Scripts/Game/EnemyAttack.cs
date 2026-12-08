@@ -267,8 +267,9 @@ namespace DaggerfallWorkshop.Game
             if (entity.IsMagicallyConcealedNormalPower && (damage > 0 || attackBlocked))
                 EntityEffectManager.BreakNormalPowerConcealmentEffects(entityBehaviour);
 
-            // Tally player's dodging skill
-            playerEntity.TallySkill(DFCareer.Skills.Dodging, 1);
+            // Tally player's dodging skill only when not actively blocking the attack
+            if (!attackBlocked)
+                playerEntity.TallySkill(DFCareer.Skills.Dodging, 1);
 
             // Handle Strikes payload from enemy to player target - this could change damage amount
             if (damage > 0 && weapon != null && weapon.IsEnchanted)
