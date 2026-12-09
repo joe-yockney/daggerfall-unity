@@ -766,34 +766,35 @@ namespace DaggerfallConnect.Arena2
             dfLocation.RegionIndex = region;
             dfLocation.LocationIndex = location;
 
-            // Generate smaller dungeon when possible
-            if (UseSmallerDungeon(dfLocation))
+            // Apply configured dungeon size mode when possible
+            QuestSmallerDungeonsState dungeonSizeState = GetDungeonSizeState(dfLocation);
+            if (dungeonSizeState == QuestSmallerDungeonsState.Enabled)
                 GenerateSmallerDungeon(ref dfLocation);
+            else if (dungeonSizeState == QuestSmallerDungeonsState.Tiered)
+                GenerateTieredDungeon(ref dfLocation);
 
             return dfLocation;
         }
 
-        private bool UseSmallerDungeon(in DFLocation dfLocation)
+        private QuestSmallerDungeonsState GetDungeonSizeState(in DFLocation dfLocation)
         {
-            // Do nothing if location has no dungeon or if a main story dungeon - these are never made smaller
+            // Do nothing if location has no dungeon or if a main story dungeon - these are never resized
             if (!dfLocation.HasDungeon || DaggerfallDungeon.IsMainStoryDungeon(dfLocation.MapTableData.MapId))
-                return false;
+                return QuestSmallerDungeonsState.Disabled;
 
             // Collect any SiteLinks associated with this dungeon - there should only be one quest assignment per dungeon
             SiteLink[] siteLinks = QuestMachine.Instance.GetSiteLinks(SiteTypes.Dungeon, dfLocation.MapTableData.MapId);
             if (siteLinks != null && siteLinks.Length > 0)
             {
-                // If a SiteLink and related Quest is found then use whatever SmallerDungeons setting as configured at time quest started
-                // Marker assignments are not relocated when user changes SmallerDungeons state so we always use whatever quest compiled with
+                // If a SiteLink and related Quest is found then use whatever dungeon size mode was active when the quest started
+                // Marker assignments are not relocated when user changes size mode so we always match what the quest compiled with
                 Quest quest = QuestMachine.Instance.GetQuest(siteLinks[0].questUID);
-                if (quest != null && quest.SmallerDungeonsState == QuestSmallerDungeonsState.Enabled)
-                    return true;
-                else if (quest != null && quest.SmallerDungeonsState == QuestSmallerDungeonsState.Disabled)
-                    return false;
+                if (quest != null && quest.SmallerDungeonsState != QuestSmallerDungeonsState.NotSet)
+                    return quest.SmallerDungeonsState;
             }
 
-            // If not a main story dungeon and no quest found in dungeon then just use setting as configured
-            return DaggerfallUnity.Settings.SmallerDungeons;
+            // If not a main story dungeon and no quest found in dungeon then use current setting
+            return DaggerfallUnity.Settings.GetDungeonSizeState();
         }
 
         /// <summary>
@@ -1447,6 +1448,222 @@ namespace DaggerfallConnect.Arena2
 
             // Select a random index from pool and return this block
             return filteredBlocks[DaggerfallWorkshop.DFRandom.random_range(filteredBlocks.Count)];
+        }
+
+        struct DungeonGridCoord : IEquatable<DungeonGridCoord>
+        {
+            public readonly sbyte X;
+            public readonly sbyte Z;
+
+            public DungeonGridCoord(sbyte x, sbyte z)
+            {
+                X = x;
+                Z = z;
+            }
+
+            public bool Equals(DungeonGridCoord other)
+            {
+                return X == other.X && Z == other.Z;
+            }
+
+            public override bool Equals(object obj)
+            {
+                return obj is DungeonGridCoord && Equals((DungeonGridCoord)obj);
+            }
+
+            public override int GetHashCode()
+            {
+                return (X << 8) ^ (byte)Z;
+            }
+        }
+
+        static readonly sbyte[,] cardinalOffsets = new sbyte[,]
+        {
+            { 0, -1 }, // North
+            { -1, 0 }, // West
+            { 1, 0 },  // East
+            { 0, 1 },  // South
+        };
+
+        /// <summary>
+        /// Generates a deterministically sized connected dungeon layout based on DungeonType.
+        /// Keeps all 14 main story dungeons untouched and never inflates dungeons already smaller than the target.
+        /// </summary>
+        void GenerateTieredDungeon(ref DFLocation dfLocation)
+        {
+            if (DaggerfallDungeon.IsMainStoryDungeon(dfLocation.MapTableData.MapId))
+                throw new Exception("GenerateTieredDungeon() must not be called on a main story dungeon.");
+
+            if (dfLocation.Dungeon.Blocks == null || dfLocation.Dungeon.Blocks.Length <= 5)
+                return;
+
+            // Seed deterministic RNG from MapId before selecting medium variance or footprint,
+            // preserving caller's RNG seed across GetLocation() lookups
+            uint previousSeed = DaggerfallWorkshop.DFRandom.Seed;
+            try
+            {
+                DaggerfallWorkshop.DFRandom.Seed = (uint)dfLocation.MapTableData.MapId;
+                int targetInteriorCount = GetTieredInteriorBlockCount(dfLocation.MapTableData.DungeonType);
+                GenerateCustomSizedDungeon(ref dfLocation, targetInteriorCount);
+            }
+            finally
+            {
+                DaggerfallWorkshop.DFRandom.Seed = previousSeed;
+            }
+        }
+
+        int GetTieredInteriorBlockCount(DFRegion.DungeonTypes dungeonType)
+        {
+            switch (dungeonType)
+            {
+                // Small (2 interiors + borders): compact delves
+                case DFRegion.DungeonTypes.Crypt:
+                case DFRegion.DungeonTypes.Cemetery:
+                case DFRegion.DungeonTypes.Coven:
+                case DFRegion.DungeonTypes.SpiderNest:
+                case DFRegion.DungeonTypes.ScorpionNest:
+                case DFRegion.DungeonTypes.HarpyNest:
+                    return 2;
+
+                // Medium (3-4 interiors + borders): multi-wing dungeons
+                case DFRegion.DungeonTypes.Mine:
+                case DFRegion.DungeonTypes.NaturalCave:
+                case DFRegion.DungeonTypes.Laboratory:
+                case DFRegion.DungeonTypes.Prison:
+                case DFRegion.DungeonTypes.VampireHaunt:
+                case DFRegion.DungeonTypes.DesecratedTemple:
+                    return 3 + DaggerfallWorkshop.DFRandom.random_range(2); // 3 or 4
+
+                // Large (5-6 interiors + borders): strongholds, castles, dens
+                case DFRegion.DungeonTypes.OrcStronghold:
+                case DFRegion.DungeonTypes.HumanStronghold:
+                case DFRegion.DungeonTypes.BarbarianStronghold:
+                case DFRegion.DungeonTypes.GiantStronghold:
+                case DFRegion.DungeonTypes.RuinedCastle:
+                case DFRegion.DungeonTypes.VolcanicCaves:
+                case DFRegion.DungeonTypes.DragonsDen:
+                    return 5 + DaggerfallWorkshop.DFRandom.random_range(2); // 5 or 6
+
+                default:
+                    return 3;
+            }
+        }
+
+        void GenerateCustomSizedDungeon(ref DFLocation dfLocation, int targetInteriorCount)
+        {
+            if (targetInteriorCount < 1)
+                targetInteriorCount = 1;
+
+            List<DFLocation.DungeonBlock> interiorPool = new List<DFLocation.DungeonBlock>();
+            List<DFLocation.DungeonBlock> borderPool = new List<DFLocation.DungeonBlock>();
+            int startingBlockIndex = -1;
+
+            for (int i = 0; i < dfLocation.Dungeon.Blocks.Length; i++)
+            {
+                DFLocation.DungeonBlock block = dfLocation.Dungeon.Blocks[i];
+                if (string.IsNullOrEmpty(block.BlockName))
+                    continue;
+                bool isBorder = block.BlockName.StartsWith("B", StringComparison.InvariantCultureIgnoreCase);
+                if (isBorder)
+                {
+                    borderPool.Add(block);
+                }
+                else
+                {
+                    if (block.IsStartingBlock && startingBlockIndex == -1)
+                        startingBlockIndex = interiorPool.Count;
+                    interiorPool.Add(block);
+                }
+            }
+
+            // Never modify if pools are incomplete or dungeon is already at/below target size
+            if (interiorPool.Count == 0 || borderPool.Count == 0 || interiorPool.Count <= targetInteriorCount)
+                return;
+
+            List<DFLocation.DungeonBlock> availableInteriors = new List<DFLocation.DungeonBlock>(interiorPool);
+            List<DFLocation.DungeonBlock> layout = new List<DFLocation.DungeonBlock>();
+            List<DungeonGridCoord> interiorCoords = new List<DungeonGridCoord>();
+            HashSet<DungeonGridCoord> occupiedInteriors = new HashSet<DungeonGridCoord>();
+
+            // Place the starting interior block at (0, 0)
+            int startPick = (startingBlockIndex >= 0)
+                ? startingBlockIndex
+                : DaggerfallWorkshop.DFRandom.random_range(availableInteriors.Count);
+
+            DFLocation.DungeonBlock startBlock = availableInteriors[startPick];
+            availableInteriors.RemoveAt(startPick);
+            startBlock.X = 0;
+            startBlock.Z = 0;
+            startBlock.IsStartingBlock = true;
+
+            DungeonGridCoord origin = new DungeonGridCoord(0, 0);
+            layout.Add(startBlock);
+            interiorCoords.Add(origin);
+            occupiedInteriors.Add(origin);
+
+            // Grow a connected interior footprint using unique interior blocks
+            for (int i = 1; i < targetInteriorCount; i++)
+            {
+                List<DungeonGridCoord> candidates = new List<DungeonGridCoord>();
+                HashSet<DungeonGridCoord> candidateSet = new HashSet<DungeonGridCoord>();
+
+                for (int c = 0; c < interiorCoords.Count; c++)
+                {
+                    DungeonGridCoord existing = interiorCoords[c];
+                    for (int dir = 0; dir < 4; dir++)
+                    {
+                        DungeonGridCoord neighbor = new DungeonGridCoord(
+                            (sbyte)(existing.X + cardinalOffsets[dir, 0]),
+                            (sbyte)(existing.Z + cardinalOffsets[dir, 1]));
+
+                        if (!occupiedInteriors.Contains(neighbor) && candidateSet.Add(neighbor))
+                            candidates.Add(neighbor);
+                    }
+                }
+
+                if (candidates.Count == 0)
+                    break;
+
+                DungeonGridCoord chosenCoord = candidates[DaggerfallWorkshop.DFRandom.random_range(candidates.Count)];
+
+                if (availableInteriors.Count == 0)
+                    availableInteriors.AddRange(interiorPool);
+
+                int blockPick = DaggerfallWorkshop.DFRandom.random_range(availableInteriors.Count);
+                DFLocation.DungeonBlock interiorBlock = availableInteriors[blockPick];
+                availableInteriors.RemoveAt(blockPick);
+                interiorBlock.X = chosenCoord.X;
+                interiorBlock.Z = chosenCoord.Z;
+                interiorBlock.IsStartingBlock = false;
+
+                layout.Add(interiorBlock);
+                interiorCoords.Add(chosenCoord);
+                occupiedInteriors.Add(chosenCoord);
+            }
+
+            // Seal every exposed cardinal edge of the interior footprint with border blocks
+            HashSet<DungeonGridCoord> occupiedBorders = new HashSet<DungeonGridCoord>();
+            for (int c = 0; c < interiorCoords.Count; c++)
+            {
+                DungeonGridCoord existing = interiorCoords[c];
+                for (int dir = 0; dir < 4; dir++)
+                {
+                    DungeonGridCoord borderCoord = new DungeonGridCoord(
+                        (sbyte)(existing.X + cardinalOffsets[dir, 0]),
+                        (sbyte)(existing.Z + cardinalOffsets[dir, 1]));
+
+                    if (occupiedInteriors.Contains(borderCoord) || !occupiedBorders.Add(borderCoord))
+                        continue;
+
+                    DFLocation.DungeonBlock borderBlock = borderPool[DaggerfallWorkshop.DFRandom.random_range(borderPool.Count)];
+                    borderBlock.X = borderCoord.X;
+                    borderBlock.Z = borderCoord.Z;
+                    borderBlock.IsStartingBlock = false;
+                    layout.Add(borderBlock);
+                }
+            }
+
+            dfLocation.Dungeon.Blocks = layout.ToArray();
         }
 
         #endregion

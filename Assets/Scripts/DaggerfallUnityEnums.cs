@@ -760,6 +760,7 @@ namespace DaggerfallWorkshop
         NotSet,
         Disabled,
         Enabled,
+        Tiered,
     }
 
     /// <summary>

@@ -327,6 +327,20 @@ namespace DaggerfallWorkshop
         public int TerrainDistance { get; set; }
         public float TerrainHeightmapPixelError { get; set; }
         public bool SmallerDungeons { get; set; }
+        public int DungeonSizeMode { get; set; }
+
+        public QuestSmallerDungeonsState GetDungeonSizeState()
+        {
+            switch (DungeonSizeMode)
+            {
+                case 1:
+                    return QuestSmallerDungeonsState.Enabled;
+                case 2:
+                    return QuestSmallerDungeonsState.Tiered;
+                default:
+                    return QuestSmallerDungeonsState.Disabled;
+            }
+        }
         public int AssetCacheThreshold { get; set; }
         public int DungeonsPoolSizeTarget { get; set; }
 
@@ -564,7 +578,8 @@ namespace DaggerfallWorkshop
 
             TerrainDistance = GetInt(sectionExperimental, "TerrainDistance", 1, 4);
             TerrainHeightmapPixelError = GetFloat(sectionExperimental, "TerrainHeightmapPixelError", 1, 10);
-            SmallerDungeons = GetBool(sectionExperimental, "SmallerDungeons");
+            DungeonSizeMode = GetInt(sectionExperimental, "DungeonSizeMode", 0, 2);
+            SmallerDungeons = (DungeonSizeMode == 1);
             AssetCacheThreshold = GetInt(sectionExperimental, "AssetCacheThreshold", 0, 120);
             DungeonsPoolSizeTarget = GetInt(sectionExperimental, "DungeonsPoolSizeTarget", 0, 999);
 
@@ -762,6 +777,7 @@ namespace DaggerfallWorkshop
             SetInt(sectionExperimental, "TerrainDistance", TerrainDistance);
             SetFloat(sectionExperimental, "TerrainHeightmapPixelError", TerrainHeightmapPixelError);
             SetBool(sectionExperimental, "SmallerDungeons", SmallerDungeons);
+            SetInt(sectionExperimental, "DungeonSizeMode", DungeonSizeMode);
             SetInt(sectionExperimental, "AssetCacheThreshold", AssetCacheThreshold);
             SetInt(sectionExperimental, "DungeonsPoolSizeTarget", DungeonsPoolSizeTarget);
 
