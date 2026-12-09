@@ -281,7 +281,7 @@ namespace DaggerfallWorkshop.Game.Questing
         public void Start()
         {
             questStartTime = new DaggerfallDateTime(DaggerfallUnity.Instance.WorldTime.Now);
-            smallerDungeonsState = (DaggerfallUnity.Settings.SmallerDungeons) ? QuestSmallerDungeonsState.Enabled : QuestSmallerDungeonsState.Disabled;
+            smallerDungeonsState = DaggerfallUnity.Settings.GetDungeonSizeState();
         }
 
         /// <summary>

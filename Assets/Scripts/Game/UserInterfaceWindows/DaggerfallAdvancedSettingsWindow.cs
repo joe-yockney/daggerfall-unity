@@ -85,7 +85,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         // GamePlay
         Checkbox startInDungeon;
-        Checkbox smallerDungeons;
+        HorizontalSlider dungeonSizeMode;
         HorizontalSlider randomDungeonTextures;
         HorizontalSlider cameraRecoilStrength;
         HorizontalSlider mouseSensitivity;
@@ -244,7 +244,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Game
             AddSectionTitle(leftPanel, "game");
             startInDungeon = AddCheckbox(leftPanel, "startInDungeon", DaggerfallUnity.Settings.StartInDungeon);
-            smallerDungeons = AddCheckbox(leftPanel, "smallerDungeons", DaggerfallUnity.Settings.SmallerDungeons);
+            dungeonSizeMode = AddSlider(leftPanel, "dungeonSizeMode",
+                DaggerfallUnity.Settings.DungeonSizeMode, new string[] { "Classic", "Small", "Tiered" });
             randomDungeonTextures = AddSlider(leftPanel, "randomDungeonTextures",
                 DaggerfallUnity.Settings.RandomDungeonTextures, TextManager.Instance.GetLocalizedTextList("dungeonTextureModes", TextCollections.TextSettings));
             cameraRecoilStrength = AddSlider(leftPanel, "cameraRecoilStrength",
@@ -435,7 +436,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             /* GamePlay */
 
             DaggerfallUnity.Settings.StartInDungeon = startInDungeon.IsChecked;
-            DaggerfallUnity.Settings.SmallerDungeons = smallerDungeons.IsChecked;
+            DaggerfallUnity.Settings.DungeonSizeMode = dungeonSizeMode.ScrollIndex;
+            DaggerfallUnity.Settings.SmallerDungeons = (DaggerfallUnity.Settings.DungeonSizeMode == 1);
             DaggerfallUnity.Settings.RandomDungeonTextures = randomDungeonTextures.ScrollIndex;
 
             DaggerfallUnity.Settings.MouseLookSensitivity = mouseSensitivity.GetValue();

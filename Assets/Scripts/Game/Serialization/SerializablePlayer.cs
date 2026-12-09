@@ -224,7 +224,7 @@ namespace DaggerfallWorkshop.Game.Serialization
             playerPosition.insideResidence = playerEnterExit.IsPlayerInsideResidence;
             playerPosition.terrainSamplerName = DaggerfallUnity.Instance.TerrainSampler.ToString();
             playerPosition.terrainSamplerVersion = DaggerfallUnity.Instance.TerrainSampler.Version;
-            playerPosition.smallerDungeonsState = (DaggerfallUnity.Settings.SmallerDungeons) ? QuestSmallerDungeonsState.Enabled : QuestSmallerDungeonsState.Disabled;
+            playerPosition.smallerDungeonsState = DaggerfallUnity.Settings.GetDungeonSizeState();
             playerPosition.weather = GameManager.Instance.WeatherManager.PlayerWeather.WeatherType;
             return playerPosition;
         }
@@ -471,9 +471,11 @@ namespace DaggerfallWorkshop.Game.Serialization
                 transform.position = positionData.position;
             }
 
-            // If player saved with opposite smaller dungeon state then warp to start marker
-            bool smallerDungeons = (positionData.smallerDungeonsState == QuestSmallerDungeonsState.Enabled) ? true : false;
-            if (positionData.worldContext == WorldContext.Dungeon && smallerDungeons != DaggerfallUnity.Settings.SmallerDungeons)
+            // If player saved with a different dungeon size mode then warp to start marker
+            QuestSmallerDungeonsState savedDungeonState = positionData.smallerDungeonsState;
+            if (savedDungeonState == QuestSmallerDungeonsState.NotSet)
+                savedDungeonState = QuestSmallerDungeonsState.Disabled;
+            if (positionData.worldContext == WorldContext.Dungeon && savedDungeonState != DaggerfallUnity.Settings.GetDungeonSizeState())
             {
                 // Exclude story dungeons as these never use smaller dungeons setting
                 // Avoids player being warped to exit if they toggle in the middle of a main quest dungeon crawl
